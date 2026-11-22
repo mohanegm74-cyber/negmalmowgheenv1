@@ -32,3 +32,5 @@ use the editor.
 - Data lives in Lovable Cloud; keep all reads/writes through `useDB`/`setDB` in `src/lib/store.ts` so components stay backend-independent. localStorage is only a legacy-import source and a secondary local backup, never the authority.
 - Distribution rules are a pure function in src/lib/distribute.ts with tests beside it.
 - School normalization and supervisor selection validation share browser-safe helpers in `src/lib/schools.ts`, so imports, cloud reads, restores, and distribution use identical department-scoped links while preserving legacy fields for compatibility.
+- Explicit redistribution refreshes cloud data through `refreshDB` in the store after pending writes; UI snapshots must not drive a new run because departments can send changes from other devices.
+- Shared supervisor parsing and scoped school archival live in `src/lib/management.ts`, and plan selection/search lives in `src/lib/reports.ts`, with pure-rule tests so admin and department workflows stay consistent.

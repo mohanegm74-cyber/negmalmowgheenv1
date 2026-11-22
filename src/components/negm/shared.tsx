@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Printer } from "lucide-react";
+import { Printer, Trash2 } from "lucide-react";
 import { Btn, Panel, Table, inputCls } from "./Shell";
 import { setDB, uid, useDB, whenSaved } from "@/lib/store";
 import { DAYS, type School, type Supervisor } from "@/lib/types";
+import { emptySupervisor as emptySup, parseSupervisors, removeSchools } from "@/lib/management";
+import { latestDistributions, planRows, visitRows } from "@/lib/reports";
 
 export function archive(kind: "department" | "school" | "supervisor" | "distribution", label: string, data: unknown) {
   setDB((db) => ({ ...db, archive: [{ id: uid(), kind, label, data, at: new Date().toISOString() }, ...db.archive] }));
@@ -15,8 +17,24 @@ export function SchoolsManager({ deptId, allowDeptPick }: { deptId?: string; all
   const [f, setF] = useState<Omit<School, "id">>({ name: "", type: "public", address: "", phone: "", deptId: deptId ?? "" });
   const [bulk, setBulk] = useState(""); const [q, setQ] = useState("");
   const [edit, setEdit] = useState<string | null>(null);
-  const list = db.schools.filter((s) => (!deptId || s.deptId === deptId) && s.name.includes(q));
+  const [scope, setScope] = useState(deptId ?? "all");
+  const [deleting, setDeleting] = useState(false);
+  const scopedDeptId = deptId ?? (scope === "all" ? undefined : scope);
+  const scopedSchools = db.schools.filter((s) => !scopedDeptId || s.deptId === scopedDeptId);
+  const list = scopedSchools.filter((s) => s.name.includes(q));
   const dName = (id: string) => db.departments.find((d) => d.id === id)?.name ?? "—";
+  const deleteAll = async () => {
+    if (!scopedSchools.length || deleting) return;
+    const label = scopedDeptId ? `قسم ${dName(scopedDeptId)}` : "جميع الأقسام";
+    if (!window.confirm(`حذف جميع مدارس ${label} (${scopedSchools.length} مدرسة)؟ سيتم نقلها إلى الأرشيف وإزالة ارتباطها بالموجهين.`)) return;
+    setDeleting(true);
+    try {
+      await setDB((current) => removeSchools(current, scopedDeptId, uid, new Date().toISOString()));
+      setEdit(null); setF({ ...f, name: "", address: "", phone: "" });
+      toast.success("تم حذف المدارس ونقلها إلى الأرشيف");
+    } catch { /* The store reports the cloud error. */ }
+    finally { setDeleting(false); }
+  };
   const save = () => {
     if (!f.name.trim()) return void toast.error("اسم المدرسة مطلوب");
     if (!f.deptId) return void toast.error("اختر القسم");
@@ -44,6 +62,8 @@ export function SchoolsManager({ deptId, allowDeptPick }: { deptId?: string; all
       <textarea className={inputCls + " h-28"} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={"مدرسة النور، أبوحماد، 0550000000\nمدرسة الأمل، الشرقية، 0550000001"} />
     </Panel>
     <Panel title={`المدارس (${list.length})`} actions={<>
+      {allowDeptPick && <select aria-label="نطاق المدارس" className={inputCls + " w-48"} value={scope} onChange={(event) => setScope(event.target.value)}><option value="all">جميع الأقسام</option>{db.departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}</select>}
+      <Btn variant="danger" disabled={deleting || !scopedSchools.length} onClick={deleteAll}><Trash2 className="ml-1 inline h-4 w-4" />{deleting ? "جارٍ الحذف…" : "حذف الكل"}</Btn>
       <input className={inputCls + " w-48"} placeholder="بحث…" value={q} onChange={(e) => setQ(e.target.value)} /></>}>
       <Table head={["المدرسة", "العنوان", "الهاتف", "القسم", ""]} rows={list.map((s) => [s.name, s.address, s.phone, dName(s.deptId),
         <div className="flex gap-1" key="a"><Btn variant="ghost" onClick={() => { setEdit(s.id); setF(s); }}>تعديل</Btn>
@@ -53,10 +73,9 @@ export function SchoolsManager({ deptId, allowDeptPick }: { deptId?: string; all
 }
 
 /* ---------- Supervisors ---------- */
-const emptySup = (deptId: string): Omit<Supervisor, "id"> => ({ deptId, name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0, 1, 2, 3, 4], privateSchoolIds: [] });
 const supFields: [keyof Omit<Supervisor, "id">, string][] = [["name", "الاسم"], ["job", "الوظيفة"], ["decision", "القرار/التكليف"], ["code", "الكود"], ["phone", "الهاتف"], ["nationalId", "الرقم القومي"], ["qualification", "المؤهل"], ["qualDate", "تاريخ المؤهل"]];
 
-export function SupervisorsManager({ deptId }: { deptId: string }) {
+export function SupervisorsManager({ deptId, admin = false }: { deptId: string; admin?: boolean }) {
   const db = useDB();
   const [f, setF] = useState(emptySup(deptId)); const [edit, setEdit] = useState<string | null>(null); const [bulk, setBulk] = useState("");
   const [pasteSchools, setPasteSchools] = useState(""); const [saving, setSaving] = useState(false);
@@ -86,14 +105,15 @@ export function SupervisorsManager({ deptId }: { deptId: string }) {
       setSaving(false);
     }
   };
-  const addBulk = () => {
-    const rows = bulk.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-      const c = l.split(/\t|,|،/).map((x) => x.trim());
-      const s = { ...emptySup(deptId), id: uid() } as Supervisor;
-      supFields.forEach(([k], i) => { (s as unknown as Record<string, string>)[k] = c[i] ?? ""; });
-      return s;
-    });
-    setDB((db) => ({ ...db, supervisors: [...db.supervisors, ...rows] })); setBulk(""); toast.success(`تمت إضافة ${rows.length} موجه`);
+  const addBulk = async () => {
+    const rows = parseSupervisors(bulk, deptId, uid);
+    if (!rows.length) return void toast.error("أدخل أسماء الموجهين، كل موجه في سطر");
+    setSaving(true);
+    try {
+      await setDB((current) => ({ ...current, supervisors: [...current.supervisors, ...rows] }));
+      setBulk(""); toast.success(`تمت إضافة ${rows.length} موجه`);
+    } catch { /* The store reports the cloud error. */ }
+    finally { setSaving(false); }
   };
   const toggleDay = (d: number) => setF({ ...f, workDays: f.workDays.includes(d) ? f.workDays.filter((x) => x !== d) : [...f.workDays, d] });
   const togglePriv = (id: string) => setF({ ...f, privateSchoolIds: f.privateSchoolIds.includes(id) ? f.privateSchoolIds.filter((x) => x !== id) : [...f.privateSchoolIds, id] });
@@ -107,10 +127,10 @@ export function SupervisorsManager({ deptId }: { deptId: string }) {
         <textarea className={inputCls + " mt-2 h-16"} placeholder="أسماء المدارس المختارة (سطر لكل مدرسة)" value={pasteSchools} onChange={(e) => setPasteSchools(e.target.value)} />
       </div>
     </Panel>
-    <Panel title="إضافة جماعية (الاسم، الوظيفة، القرار، الكود، الهاتف، الرقم القومي، المؤهل، تاريخ المؤهل)" actions={<Btn variant="gold" onClick={addBulk}>حفظ الكل</Btn>}>
-      <textarea className={inputCls + " h-24"} value={bulk} onChange={(e) => setBulk(e.target.value)} />
+    <Panel title="إضافة جماعية — موجه في كل سطر" actions={<Btn disabled={saving} variant="gold" onClick={addBulk}>حفظ الكل</Btn>}>
+      <textarea aria-label="الموجهون كل في سطر" className={inputCls + " h-24"} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={"الاسم، الوظيفة، القرار، الكود، الهاتف، الرقم القومي، المؤهل، تاريخ المؤهل"} />
     </Panel>
-    <Panel title={`الموجهون (${list.length})`} actions={<Btn variant="gold" onClick={() => { void whenSaved().then(() => toast.success("بيانات الموجهين محفوظة ومتاحة للإدارة الآن")); }}>إرسال إلى الإدارة</Btn>}>
+    <Panel title={`الموجهون (${list.length})`} actions={!admin && <Btn variant="gold" onClick={() => { void whenSaved().then(() => toast.success("بيانات الموجهين محفوظة ومتاحة للإدارة الآن")); }}>إرسال إلى الإدارة</Btn>}>
       <Table head={["الاسم", "الوظيفة", "الكود", "الهاتف", "أيام العمل", "المدارس الخاصة", ""]} rows={list.map((s) => [s.name, s.job, s.code, s.phone, s.workDays.map((d) => DAYS[d]).join("، "), privateNames(s) || "—",
         <div className="flex gap-1" key="a"><Btn variant="ghost" onClick={() => { setEdit(s.id); setF({ ...emptySup(deptId), ...s, privateSchoolIds: [...s.privateSchoolIds] }); }}>تعديل</Btn>
           <Btn variant="danger" onClick={() => { archive("supervisor", s.name, s); setDB((db) => ({ ...db, supervisors: db.supervisors.filter((x) => x.id !== s.id) })); }}>حذف</Btn></div>])} />
@@ -189,26 +209,50 @@ export function DistGrid({ grid, sups, onEdit }: { grid: Record<string, Record<s
 export function Reports({ fixedDeptId }: { fixedDeptId?: string }) {
   const db = useDB();
   const [deptId, setDeptId] = useState(fixedDeptId ?? db.departments[0]?.id ?? "");
-  const [kind, setKind] = useState("route"); const [supId, setSupId] = useState("all");
-  const dept = db.departments.find((d) => d.id === (fixedDeptId ?? deptId));
-  const sups = db.supervisors.filter((s) => s.deptId === dept?.id && (supId === "all" || s.id === supId));
-  const dist = db.distributions.filter((d) => d.deptId === dept?.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const schools = db.schools.filter((s) => s.deptId === dept?.id);
-  const visits = (name: string) => dist ? Object.values(dist.grid).reduce((n, r) => n + Object.values(r).filter((v) => v === name).length, 0) : 0;
+  const [kind, setKind] = useState(fixedDeptId ? "route" : "all-plan");
+  const [supId, setSupId] = useState("all"); const [schoolId, setSchoolId] = useState("all"); const [search, setSearch] = useState("");
+  const allDepartments = kind === "all-plan" && !fixedDeptId;
+  const selectedDeptId = allDepartments ? undefined : (fixedDeptId ?? deptId);
+  const dept = db.departments.find((d) => d.id === selectedDeptId);
+  const availableSups = db.supervisors.filter((s) => !selectedDeptId || s.deptId === selectedDeptId);
+  const availableSchools = db.schools.filter((s) => !selectedDeptId || s.deptId === selectedDeptId);
+  const filter = {
+    ...(selectedDeptId ? { deptId: selectedDeptId } : {}),
+    ...(supId !== "all" ? { supervisorId: supId } : {}),
+    ...(kind === "school-plan" && schoolId !== "all" ? { schoolId } : {}),
+    search,
+  };
+  const plans = kind === "school-plan" ? visitRows(db, filter) : planRows(db, filter);
+  const sups = availableSups.filter((s) => (supId === "all" || s.id === supId) && (!search || [s.name, s.job, s.code].some((value) => value.includes(search))));
+  const schools = availableSchools.filter((s) => !search || [s.name, s.address, s.phone].some((value) => value.includes(search)));
+  const distributions = latestDistributions(db).filter((dist) => !selectedDeptId || dist.deptId === selectedDeptId);
+  const title = allDepartments ? "جميع الأقسام" : dept?.name ?? "—";
+  const chosenSchool = availableSchools.find((school) => school.id === schoolId);
+  const chosenSup = availableSups.find((sup) => sup.id === supId);
+  const reportTitle = kind === "school-plan" ? `خطة المدرسة${chosenSchool ? `: ${chosenSchool.name}` : ""}` : kind === "supervisor-plan" ? `خطة الموجه${chosenSup ? `: ${chosenSup.name}` : ""}` : kind === "all-plan" ? "خطة جميع الأقسام" : kind === "route" ? "خطة القسم" : "";
+  const visits = visitRows(db, { ...(selectedDeptId ? { deptId: selectedDeptId } : {}), ...(supId !== "all" ? { supervisorId: supId } : {}) });
   let body: ReactNode;
   if (kind === "supervisors") body = <Table head={["الاسم", "الوظيفة", "القرار", "الكود", "الهاتف", "المؤهل"]} rows={sups.map((s) => [s.name, s.job, s.decision, s.code, s.phone, s.qualification])} />;
   else if (kind === "schools") body = <Table head={["المدرسة", "العنوان", "الهاتف"]} rows={schools.map((s) => [s.name, s.address, s.phone])} />;
-  else if (kind === "visits") body = <Table head={["المدرسة", "عدد الزيارات"]} rows={schools.map((s) => [s.name, visits(s.name)])} />;
-  else body = dist ? <DistGrid grid={dist.grid} sups={sups} /> : <p className="p-6 text-center text-muted-foreground">لم يتم حفظ توزيع لهذا القسم بعد</p>;
+  else if (kind === "visits") body = <Table head={["المدرسة", "عدد الزيارات"]} rows={schools.map((s) => [s.name, visits.filter((row) => row.deptId === s.deptId && row.school === s.name).length])} />;
+  else if (kind === "route" && !search) {
+    const dist = distributions[0];
+    body = dist ? <DistGrid grid={dist.grid} sups={sups} /> : <p className="p-6 text-center text-muted-foreground">لم يتم حفظ توزيع لهذا القسم بعد</p>;
+  } else body = <Table head={["اليوم", "التاريخ", "القسم", "الموجه", "المدرسة / المهمة", "الشهر"]} rows={plans.map((row) => [DAYS[new Date(row.date + "T00:00:00Z").getUTCDay()], row.date, row.department, row.supervisor, row.school, row.month])} />;
   return (
-    <Panel title="التقارير" actions={<ExportButtons targetId="report-print" name={`تقرير-${dept?.name ?? ""}`} />}>
-      <div className="no-print mb-3 grid gap-2 md:grid-cols-3">
-        {!fixedDeptId && <select className={inputCls} value={deptId} onChange={(e) => setDeptId(e.target.value)}>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
-        <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="route">تقرير خط السير (التوزيع)</option><option value="supervisors">تقرير الموجهين</option><option value="schools">تقرير المدارس</option><option value="visits">تقرير الزيارات</option></select>
-        <select className={inputCls} value={supId} onChange={(e) => setSupId(e.target.value)}><option value="all">كل الموجهين</option>{db.supervisors.filter((s) => s.deptId === dept?.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+    <Panel title="التقارير" actions={<ExportButtons targetId="report-print" name={`تقرير-${reportTitle || kind}-${title}`} />}>
+      <div className="no-print mb-3 grid gap-2 md:grid-cols-4">
+        <select aria-label="نوع التقرير" className={inputCls} value={kind} onChange={(e) => { setKind(e.target.value); setSupId("all"); setSchoolId("all"); }}>
+          {!fixedDeptId && <option value="all-plan">خطة جميع الأقسام</option>}<option value="route">خطة القسم</option><option value="school-plan">خطة المدرسة</option><option value="supervisor-plan">خطة الموجه</option>
+          <option value="supervisors">تقرير الموجهين</option><option value="schools">تقرير المدارس</option><option value="visits">تقرير الزيارات</option></select>
+        {!fixedDeptId && !allDepartments && <select aria-label="قسم التقرير" className={inputCls} value={deptId} onChange={(e) => { setDeptId(e.target.value); setSupId("all"); setSchoolId("all"); }}>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+        {kind === "school-plan" && <select aria-label="مدرسة التقرير" className={inputCls} value={schoolId} onChange={(e) => setSchoolId(e.target.value)}><option value="all">كل المدارس</option>{availableSchools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}</select>}
+        {kind !== "schools" && <select aria-label="موجه التقرير" className={inputCls} value={supId} onChange={(e) => setSupId(e.target.value)}><option value="all">كل الموجهين</option>{availableSups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+        <input aria-label="بحث التقارير" className={inputCls} placeholder="بحث…" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
-      <OfficialFrame id="report-print" dept={dept?.name ?? "—"} month={dist?.month || db.settings.month}>{body}</OfficialFrame>
+      <OfficialFrame id="report-print" dept={title} month={allDepartments ? db.settings.month : distributions[0]?.month || db.settings.month}>
+        {reportTitle && <h3 className="mb-3 text-center font-bold text-navy">{reportTitle}</h3>}{body}
+      </OfficialFrame>
     </Panel>
   );
 }

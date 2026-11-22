@@ -433,3 +433,11 @@ export function setDB(fn: (db: DB) => DB): Promise<void> {
 export function whenSaved() {
   return persistChain;
 }
+
+/** Explicit actions read through the store after pending writes, not a stale component snapshot. */
+export async function refreshDB(): Promise<DB> {
+  if (!activeSession) throw new Error("سجل الدخول قبل تحديث البيانات");
+  await persistChain;
+  await loadCloudDB();
+  return cache;
+}

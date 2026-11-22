@@ -2,8 +2,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell } from "recharts";
 import { Btn, Panel, Table, inputCls } from "./Shell";
-import { DistGrid, ExportButtons, OfficialFrame, archive } from "./shared";
-import { getDB, pin, setDB, uid, useDB } from "@/lib/store";
+import { DistGrid, ExportButtons, OfficialFrame, SupervisorsManager, archive } from "./shared";
+import { getDB, pin, refreshDB, setDB, uid, useDB } from "@/lib/store";
 import { autoDistribute } from "@/lib/distribute";
 import type { DB, Grid, Settings } from "@/lib/types";
 
@@ -70,15 +70,41 @@ export function SupervisorsReportTab() {
   );
 }
 
+export function SupervisorsTab() {
+  const db = useDB();
+  const [deptId, setDeptId] = useState(db.departments[0]?.id ?? "");
+  return <>
+    <Panel title="إدارة الموجهين">
+      <label className="text-sm font-bold">القسم<select aria-label="قسم الموجهين" className={inputCls} value={deptId} onChange={(event) => setDeptId(event.target.value)}>
+        <option value="">اختر القسم</option>{db.departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
+      </select></label>
+    </Panel>
+    {db.departments.some((dept) => dept.id === deptId) && <SupervisorsManager key={deptId} deptId={deptId} admin />}
+  </>;
+}
+
 export function DistributionTab() {
   const db = useDB();
   const [deptId, setDeptId] = useState(db.departments[0]?.id ?? ""); const [grid, setGrid] = useState<Grid>({});
+  const [running, setRunning] = useState(false);
   const dept = db.departments.find((d) => d.id === deptId); const sups = db.supervisors.filter((s) => s.deptId === deptId);
-  const run = () => {
-    if (!dept) return void toast.error("اختر القسم");
-    if (!db.settings.startDate || !db.settings.endDate) return void toast.error("حدد تاريخ بداية ونهاية الخطة من الإعدادات");
-    if (!sups.length) return void toast.error("لا يوجد موجهون لهذا القسم");
-    setGrid(autoDistribute(db.settings, dept, sups, db.schools)); toast.success("تم التوزيع الآلي");
+  const run = async () => {
+    if (running) return;
+    setRunning(true);
+    try {
+      const latest = await refreshDB();
+      const currentDept = latest.departments.find((item) => item.id === deptId);
+      if (!currentDept) return void toast.error("اختر القسم");
+      if (!latest.settings.startDate || !latest.settings.endDate) return void toast.error("حدد تاريخ بداية ونهاية الخطة من الإعدادات");
+      const currentSups = latest.supervisors.filter((item) => item.deptId === deptId);
+      if (!currentSups.length) return void toast.error("لا يوجد موجهون لهذا القسم");
+      setGrid(autoDistribute(latest.settings, currentDept, currentSups, latest.schools));
+      toast.success("تم التوزيع وفق أحدث التعديلات المحفوظة");
+    } catch {
+      toast.error("تعذر تحديث البيانات؛ لم تتم إعادة التوزيع. أعد المحاولة.");
+    } finally {
+      setRunning(false);
+    }
   };
   const save = async (send: boolean) => {
     if (!dept || !Object.keys(grid).length) return void toast.error("لا يوجد توزيع للحفظ");
@@ -92,9 +118,9 @@ export function DistributionTab() {
   const loadSaved = (id: string) => { setDeptId(id); setGrid(getDB().distributions.find((d) => d.deptId === id)?.grid ?? {}); };
   return (
     <Panel title="التوزيع الآلي" actions={<>
-      <select className={inputCls + " w-48"} value={deptId} onChange={(e) => loadSaved(e.target.value)}>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-      <Btn onClick={run}>بدء التوزيع الآلي</Btn><Btn variant="ghost" onClick={run}>إعادة التوزيع</Btn>
-      <Btn variant="gold" onClick={() => save(false)}>حفظ التوزيع</Btn><Btn variant="gold" className="shimmer" onClick={() => save(true)}>إرسال للأقسام</Btn>
+      <select disabled={running} className={inputCls + " w-48"} value={deptId} onChange={(e) => loadSaved(e.target.value)}>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+      <Btn disabled={running} onClick={run}>{running ? "جارٍ التوزيع…" : "بدء التوزيع الآلي"}</Btn><Btn disabled={running} variant="ghost" onClick={run}>إعادة التوزيع</Btn>
+      <Btn disabled={running} variant="gold" onClick={() => save(false)}>حفظ التوزيع</Btn><Btn disabled={running} variant="gold" className="shimmer" onClick={() => save(true)}>إرسال للأقسام</Btn>
       <ExportButtons targetId="dist-print" name={`توزيع-${dept?.name ?? ""}`} /></>}>
       <p className="no-print mb-2 text-xs text-muted-foreground">يمكنك النقر على أي خلية لتعديلها يدوياً.</p>
       <OfficialFrame id="dist-print" dept={dept?.name ?? "—"} month={db.settings.month}>
