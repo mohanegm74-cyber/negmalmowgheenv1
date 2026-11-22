@@ -15,6 +15,13 @@
       "when": 1795342489962,
       "tag": "0001_add_auto_backup_setting",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795343047988,
+      "tag": "0002_restrict_plan_settings_access",
+      "breakpoints": true
     }
   ]
 }
