@@ -28,8 +28,21 @@ export function DepartmentsTab() {
   const db = useDB();
   const [name, setName] = useState(""); const [bulk, setBulk] = useState(""); const [q, setQ] = useState(""); const [edit, setEdit] = useState<{ id: string; name: string; password: string } | null>(null);
   const base = { firstSupervisor: "", academicYear: "", saturdayWork: false, meetingDay: 4, meetingFreq: "none" as const, holidays: [] };
-  const add = () => { if (!name.trim()) return void toast.error("اسم القسم مطلوب"); setDB((db) => ({ ...db, departments: [...db.departments, { ...base, id: uid(), name: name.trim(), password: pin() }] })); setName(""); toast.success("تمت إضافة القسم"); };
-  const addBulk = () => { const n = bulk.split("\n").map((x) => x.trim()).filter(Boolean); setDB((db) => ({ ...db, departments: [...db.departments, ...n.map((name) => ({ ...base, id: uid(), name, password: pin() }))] })); setBulk(""); toast.success(`تمت إضافة ${n.length} قسم`); };
+  const add = async () => {
+    if (!name.trim()) return void toast.error("اسم القسم مطلوب");
+    try {
+      await setDB((db) => ({ ...db, departments: [...db.departments, { ...base, id: uid(), name: name.trim(), password: pin() }] }));
+      setName(""); toast.success("تمت إضافة القسم وتجهيز حسابه للدخول من أي جهاز");
+    } catch { /* The store reports the cloud error. */ }
+  };
+  const addBulk = async () => {
+    const n = bulk.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!n.length) return void toast.error("أدخل اسم قسم واحد على الأقل");
+    try {
+      await setDB((db) => ({ ...db, departments: [...db.departments, ...n.map((name) => ({ ...base, id: uid(), name, password: pin() }))] }));
+      setBulk(""); toast.success(`تمت إضافة ${n.length} قسم وتجهيز حساباتها`);
+    } catch { /* The store reports the cloud error. */ }
+  };
   const list = db.departments.filter((d) => d.name.includes(q));
   return (<>
     <Panel title="إضافة قسم" actions={<Btn onClick={add}>حفظ</Btn>}><input className={inputCls} placeholder="اسم القسم (تُولد كلمة مرور من 4 أرقام تلقائياً)" value={name} onChange={(e) => setName(e.target.value)} /></Panel>
@@ -67,12 +80,14 @@ export function DistributionTab() {
     if (!sups.length) return void toast.error("لا يوجد موجهون لهذا القسم");
     setGrid(autoDistribute(db.settings, dept, sups, db.schools)); toast.success("تم التوزيع الآلي");
   };
-  const save = (send: boolean) => {
+  const save = async (send: boolean) => {
     if (!dept || !Object.keys(grid).length) return void toast.error("لا يوجد توزيع للحفظ");
-    setDB((db) => ({ ...db,
-      distributions: [{ id: uid(), deptId: dept.id, month: db.settings.month, createdAt: new Date().toISOString(), sent: send, grid }, ...db.distributions.filter((d) => d.deptId !== dept.id)],
-      notices: [{ id: uid(), deptId: dept.id, text: send ? `تم إرسال توزيع جديد لقسمكم — ${db.settings.month}` : `تم حفظ توزيع جديد لقسمكم — ${db.settings.month}`, at: new Date().toISOString(), read: false }, ...db.notices] }));
-    toast.success(send ? "تم الإرسال للقسم وإشعاره" : "تم حفظ التوزيع");
+    try {
+      await setDB((db) => ({ ...db,
+        distributions: [{ id: uid(), deptId: dept.id, month: db.settings.month, createdAt: new Date().toISOString(), sent: send, grid }, ...db.distributions.filter((d) => d.deptId !== dept.id)],
+        notices: [{ id: uid(), deptId: dept.id, text: send ? `تم إرسال توزيع جديد لقسمكم — ${db.settings.month}` : `تم حفظ توزيع جديد لقسمكم — ${db.settings.month}`, at: new Date().toISOString(), read: false }, ...db.notices] }));
+      toast.success(send ? "تم الإرسال للقسم وإشعاره" : "تم حفظ التوزيع");
+    } catch { /* The store reports the cloud error. */ }
   };
   const loadSaved = (id: string) => { setDeptId(id); setGrid(getDB().distributions.find((d) => d.deptId === id)?.grid ?? {}); };
   return (

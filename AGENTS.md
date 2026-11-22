@@ -29,5 +29,5 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
-- Data lives in a browser-local store (src/lib/store.ts, localStorage + storage-event sync) until Lovable Cloud is enabled; keep all reads/writes through useDB/setDB so swapping the backend touches one file.
+- Data lives in Lovable Cloud; keep all reads/writes through `useDB`/`setDB` in `src/lib/store.ts` so components stay backend-independent. localStorage is only a legacy-import source and a secondary local backup, never the authority.
 - Distribution rules are a pure function in src/lib/distribute.ts with tests beside it.

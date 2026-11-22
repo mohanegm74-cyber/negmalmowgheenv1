@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { Printer } from "lucide-react";
 import { Btn, Panel, Table, inputCls } from "./Shell";
-import { setDB, uid, useDB } from "@/lib/store";
+import { setDB, uid, useDB, whenSaved } from "@/lib/store";
 import { DAYS, type School, type Supervisor } from "@/lib/types";
 
 export function archive(kind: "department" | "school" | "supervisor" | "distribution", label: string, data: unknown) {
@@ -60,18 +61,32 @@ const supFields: [keyof Omit<Supervisor, "id">, string][] = [["name", "الاس�
 export function SupervisorsManager({ deptId }: { deptId: string }) {
   const db = useDB();
   const [f, setF] = useState(emptySup(deptId)); const [edit, setEdit] = useState<string | null>(null); const [bulk, setBulk] = useState("");
-  const [pasteSchools, setPasteSchools] = useState("");
+  const [pasteSchools, setPasteSchools] = useState(""); const [saving, setSaving] = useState(false);
   const privates = db.schools.filter((s) => s.deptId === deptId && s.type === "private");
   const list = db.supervisors.filter((s) => s.deptId === deptId);
-  const save = () => {
+  const privateNames = (supervisor: Supervisor) => supervisor.privateSchoolIds
+    .map((id) => db.schools.find((school) => school.id === id)?.name)
+    .filter(Boolean).join("، ");
+  const save = async () => {
     if (!f.name.trim()) return void toast.error("اسم الموجه مطلوب");
     let ids = f.privateSchoolIds;
     if (pasteSchools.trim()) {
       const names = pasteSchools.split("\n").map((x) => x.trim()).filter(Boolean);
-      ids = [...new Set([...ids, ...privates.filter((p) => names.includes(p.name)).map((p) => p.id)])];
+      const matched = privates.filter((school) => names.includes(school.name));
+      const missing = names.filter((name) => !privates.some((school) => school.name === name));
+      if (missing.length) return void toast.error(`أضف هذه المدارس كمدارس خاصة أولاً: ${missing.join("، ")}`);
+      ids = [...new Set([...ids, ...matched.map((school) => school.id)])];
     }
-    setDB((db) => ({ ...db, supervisors: edit ? db.supervisors.map((s) => s.id === edit ? { ...s, ...f, privateSchoolIds: ids } : s) : [...db.supervisors, { ...f, privateSchoolIds: ids, id: uid() }] }));
-    toast.success(edit ? "تم التعديل" : "تم الحفظ"); setEdit(null); setF(emptySup(deptId)); setPasteSchools("");
+    setSaving(true);
+    try {
+      await setDB((db) => ({ ...db, supervisors: edit ? db.supervisors.map((s) => s.id === edit ? { ...s, ...f, privateSchoolIds: ids } : s) : [...db.supervisors, { ...f, privateSchoolIds: ids, id: uid() }] }));
+      toast.success(edit ? "تم حفظ الموجه ومدارسه الخاصة" : "تمت إضافة الموجه وربط مدارسه الخاصة");
+      setEdit(null); setF(emptySup(deptId)); setPasteSchools("");
+    } catch {
+      // The store reports the cloud error and keeps the form intact.
+    } finally {
+      setSaving(false);
+    }
   };
   const addBulk = () => {
     const rows = bulk.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -85,21 +100,22 @@ export function SupervisorsManager({ deptId }: { deptId: string }) {
   const toggleDay = (d: number) => setF({ ...f, workDays: f.workDays.includes(d) ? f.workDays.filter((x) => x !== d) : [...f.workDays, d] });
   const togglePriv = (id: string) => setF({ ...f, privateSchoolIds: f.privateSchoolIds.includes(id) ? f.privateSchoolIds.filter((x) => x !== id) : [...f.privateSchoolIds, id] });
   return (<>
-    <Panel title={edit ? "تعديل بيانات موجه" : "إضافة موجه"} actions={<Btn onClick={save}>{edit ? "تعديل" : "حفظ"}</Btn>}>
+    <Panel title={edit ? "تعديل بيانات موجه" : "إضافة موجه"} actions={<Btn disabled={saving} onClick={save}>{saving ? "جارٍ الحفظ…" : edit ? "حفظ التعديل" : "حفظ"}</Btn>}>
       <div className="grid gap-2 md:grid-cols-4">{supFields.map(([k, l]) => <input key={k} className={inputCls} placeholder={l} type={k === "qualDate" ? "date" : "text"} value={f[k] as string} onChange={(e) => setF({ ...f, [k]: e.target.value })} />)}</div>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm"><b>أيام العمل:</b>{[6, 0, 1, 2, 3, 4].map((d) => <label key={d} className="flex items-center gap-1"><input type="checkbox" checked={f.workDays.includes(d)} onChange={() => toggleDay(d)} />{DAYS[d]}</label>)}</div>
-      <div className="mt-3 text-sm"><b>المدارس الخاصة بالموجه:</b>
-        <div className="mt-1 flex flex-wrap gap-2">{privates.length === 0 && <span className="text-muted-foreground">لا توجد مدارس خاصة مضافة</span>}
-          {privates.map((p) => <label key={p.id} className="flex items-center gap-1 rounded border px-2 py-1"><input type="checkbox" checked={f.privateSchoolIds.includes(p.id)} onChange={() => togglePriv(p.id)} />{p.name}</label>)}</div>
-        <textarea className={inputCls + " mt-2 h-16"} placeholder="أو الصق أسماء المدارس الخاصة (سطر لكل مدرسة)" value={pasteSchools} onChange={(e) => setPasteSchools(e.target.value)} />
+      <div className="mt-3 rounded-lg border bg-accent/40 p-3 text-sm"><b>المدارس الخاصة بالموجه ({f.privateSchoolIds.length} مختارة):</b>
+        <p className="mt-1 text-xs text-muted-foreground">تُوزع هذه المدارس على الموجه أولاً، ثم تُستخدم مدارس القسم العامة عند عدم وجود مدرسة خاصة متاحة.</p>
+        <div className="mt-2 flex flex-wrap gap-2">{privates.length === 0 && <span className="text-muted-foreground">لا توجد مدارس خاصة مضافة — أضفها من تبويب إضافة المدارس أولاً</span>}
+          {privates.map((p) => <label key={p.id} className="flex cursor-pointer items-center gap-1 rounded border bg-card px-2 py-1"><input type="checkbox" checked={f.privateSchoolIds.includes(p.id)} onChange={() => togglePriv(p.id)} />{p.name}</label>)}</div>
+        <textarea className={inputCls + " mt-2 h-16"} placeholder="أو الصق أسماء المدارس الخاصة المضافة مسبقاً (سطر لكل مدرسة)" value={pasteSchools} onChange={(e) => setPasteSchools(e.target.value)} />
       </div>
     </Panel>
     <Panel title="إضافة جماعية (الاسم، الوظيفة، القرار، الكود، الهاتف، الرقم القومي، المؤهل، تاريخ المؤهل)" actions={<Btn variant="gold" onClick={addBulk}>حفظ الكل</Btn>}>
       <textarea className={inputCls + " h-24"} value={bulk} onChange={(e) => setBulk(e.target.value)} />
     </Panel>
-    <Panel title={`الموجهون (${list.length})`} actions={<Btn variant="gold" onClick={() => toast.success("تم إرسال بيانات الموجهين إلى الإدارة")}>إرسال إلى الإدارة</Btn>}>
-      <Table head={["الاسم", "الوظيفة", "الكود", "الهاتف", "أيام العمل", "مدارس خاصة", ""]} rows={list.map((s) => [s.name, s.job, s.code, s.phone, s.workDays.map((d) => DAYS[d]).join("، "), s.privateSchoolIds.length,
-        <div className="flex gap-1" key="a"><Btn variant="ghost" onClick={() => { setEdit(s.id); setF(s); }}>تعديل</Btn>
+    <Panel title={`الموجهون (${list.length})`} actions={<Btn variant="gold" onClick={() => { void whenSaved().then(() => toast.success("بيانات الموجهين محفوظة ومتاحة للإدارة الآن")); }}>إرسال إلى الإدارة</Btn>}>
+      <Table head={["الاسم", "الوظيفة", "الكود", "الهاتف", "أيام العمل", "المدارس الخاصة", ""]} rows={list.map((s) => [s.name, s.job, s.code, s.phone, s.workDays.map((d) => DAYS[d]).join("، "), privateNames(s) || "—",
+        <div className="flex gap-1" key="a"><Btn variant="ghost" onClick={() => { setEdit(s.id); setF({ ...emptySup(deptId), ...s, privateSchoolIds: [...s.privateSchoolIds] }); }}>تعديل</Btn>
           <Btn variant="danger" onClick={() => { archive("supervisor", s.name, s); setDB((db) => ({ ...db, supervisors: db.supervisors.filter((x) => x.id !== s.id) })); }}>حذف</Btn></div>])} />
     </Panel>
   </>);
@@ -127,10 +143,24 @@ function download(name: string, html: string, mime: string) {
   const blob = new Blob(["\ufeff" + html], { type: mime });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
 }
+export function printTarget(targetId: string) {
+  const target = document.getElementById(targetId);
+  if (!target) return void toast.error("لا يوجد تقرير جاهز للطباعة");
+  const cleanup = () => {
+    document.body.classList.remove("printing-active");
+    target.classList.remove("printing-target");
+  };
+  document.body.classList.add("printing-active");
+  target.classList.add("printing-target");
+  window.addEventListener("afterprint", cleanup, { once: true });
+  window.print();
+  window.setTimeout(cleanup, 1000);
+}
+
 export function ExportButtons({ targetId, name }: { targetId: string; name: string }) {
   const html = () => `<html dir="rtl"><head><meta charset="utf-8"><style>table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px}</style></head><body>${document.getElementById(targetId)?.innerHTML ?? ""}</body></html>`;
   return (<>
-    <Btn variant="ghost" onClick={() => window.print()}>طباعة / PDF</Btn>
+    <Btn variant="gold" onClick={() => printTarget(targetId)}><Printer className="ml-1 inline h-4 w-4" />طباعة التقرير</Btn>
     <Btn variant="ghost" onClick={() => download(name + ".xls", html(), "application/vnd.ms-excel")}>Excel</Btn>
     <Btn variant="ghost" onClick={() => download(name + ".doc", html(), "application/msword")}>Word</Btn>
   </>);

@@ -109,4 +109,15 @@
   .no-print { display: none !important; }
   @page { size: A4 landscape; margin: 10mm; }
   body { background: white; }
+  body.printing-active * { visibility: hidden !important; }
+  body.printing-active .printing-target,
+  body.printing-active .printing-target * { visibility: visible !important; }
+  body.printing-active .printing-target {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
 }

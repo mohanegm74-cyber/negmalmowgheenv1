@@ -2,7 +2,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowRight, Bell, LogOut, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Logo } from "./Logo";
-import { setSession } from "@/lib/store";
+import { logout } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 export interface Tab { key: string; label: string; icon: LucideIcon }
@@ -29,7 +29,7 @@ export function Shell({ title, subtitle, tabs, active, onTab, unread, onBell, ch
             </button>
           )}
           <button onClick={() => router.history.back()} className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm hover:bg-primary-foreground/10"><ArrowRight className="h-4 w-4" />عودة</button>
-          <button onClick={() => { setSession(null); navigate({ to: "/" }); }} className="flex items-center gap-1 rounded-lg bg-gold px-3 py-2 text-sm font-bold text-navy-deep hover:opacity-90"><LogOut className="h-4 w-4" />خروج</button>
+          <button onClick={() => { void logout().then(() => navigate({ to: "/", replace: true })); }} className="flex items-center gap-1 rounded-lg bg-gold px-3 py-2 text-sm font-bold text-navy-deep hover:opacity-90"><LogOut className="h-4 w-4" />خروج</button>
         </div>
         <nav className="bg-nav">
           <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-2">

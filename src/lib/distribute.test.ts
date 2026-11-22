@@ -19,4 +19,22 @@ describe("distribution", () => {
     expect(g["2026-11-04"]!["s"]).toBe(OFF);
     expect(g["2026-11-05"]!["s"]).toBe(MEETING);
   });
+  it("uses public schools immediately when the supervisor has no private school", () => {
+    const g = autoDistribute(settings, dept,
+      [{ id: "s", deptId: "d", name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0, 1, 2, 3, 4], privateSchoolIds: [] }],
+      [{ id: "u", name: "مدرسة عامة", type: "public", address: "", phone: "", deptId: "d" }]);
+    expect(g["2026-11-01"]!["s"]).toBe("مدرسة عامة");
+  });
+  it("keeps each supervisor's private schools separate", () => {
+    const g = autoDistribute(settings, dept, [
+      { id: "s1", deptId: "d", name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0], privateSchoolIds: ["p1"] },
+      { id: "s2", deptId: "d", name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0], privateSchoolIds: ["p2"] },
+    ], [
+      { id: "p1", name: "خاصة أولى", type: "private", address: "", phone: "", deptId: "d" },
+      { id: "p2", name: "خاصة ثانية", type: "private", address: "", phone: "", deptId: "d" },
+      { id: "u", name: "عامة", type: "public", address: "", phone: "", deptId: "d" },
+    ]);
+    expect(g["2026-11-01"]!["s1"]).toBe("خاصة أولى");
+    expect(g["2026-11-01"]!["s2"]).toBe("خاصة ثانية");
+  });
 });

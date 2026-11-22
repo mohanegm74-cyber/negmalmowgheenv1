@@ -1,15 +1,17 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Archive, BarChart3, Building2, DatabaseBackup, FileText, School, Settings, Shuffle, Users } from "lucide-react";
 import { Shell } from "@/components/negm/Shell";
 import { Reports, SchoolsManager } from "@/components/negm/shared";
 import { ArchiveTab, BackupTab, DepartmentsTab, DistributionTab, SettingsTab, StatsTab, SupervisorsReportTab, maybeAutoBackup } from "@/components/negm/AdminTabs";
-import { getSession } from "@/lib/store";
+import { useCloudSession } from "@/lib/store";
 
-export const Route = createFileRoute("/admin")({
+export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [
     { title: "واجهة الإدارة — Negm V1" }, { name: "description", content: "إدارة الأقسام والموجهين والمدارس والتوزيع الآلي لإدارة أبوحماد التعليمية." },
     { property: "og:title", content: "واجهة الإدارة — Negm V1" }, { property: "og:description", content: "لوحة إدارة خطوط سير الموجهين." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
   ] }),
   component: Admin,
 });
@@ -23,9 +25,23 @@ const tabs = [
 ];
 
 function Admin() {
-  const navigate = useNavigate(); const [tab, setTab] = useState("settings"); const [ok, setOk] = useState(false);
-  useEffect(() => { if (getSession()?.role !== "admin") navigate({ to: "/" }); else { setOk(true); maybeAutoBackup(); } }, [navigate]);
-  if (!ok) return null;
+  const navigate = useNavigate();
+  const [tab, setTab] = useState("settings");
+  const { ready, session, error } = useCloudSession("admin");
+
+  useEffect(() => {
+    if (ready && !session) {
+      if (error) toast.error(error);
+      void navigate({ to: "/" });
+    }
+  }, [ready, session, error, navigate]);
+
+  useEffect(() => {
+    if (session?.role === "admin") maybeAutoBackup();
+  }, [session]);
+
+  if (!ready || !session) return <div className="grid min-h-screen place-items-center bg-background font-bold text-navy">جارٍ تحميل بيانات الإدارة…</div>;
+
   return (
     <Shell title="نظام Negm V1 — واجهة الإدارة" subtitle="إدارة أبوحماد التعليمية" tabs={tabs} active={tab} onTab={setTab}>
       {tab === "settings" && <SettingsTab />}{tab === "depts" && <DepartmentsTab />}{tab === "sups" && <SupervisorsReportTab />}

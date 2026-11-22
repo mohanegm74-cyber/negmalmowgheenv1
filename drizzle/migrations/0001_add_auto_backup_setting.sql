@@ -1,0 +1,2 @@
+ALTER TABLE public.settings ADD COLUMN auto_backup boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.settings.auto_backup IS 'Whether the administration interface creates one automatic backup per day.';
