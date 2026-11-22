@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { autoDistribute, MEETING, OFF, planDates } from "./distribute";
+import type { Department, Settings } from "./types";
+
+const settings: Settings = { adminName: "", startDate: "2026-11-01", endDate: "2026-11-07", month: "", holidays: ["2026-11-03"], designer: "", followupManager: "", generalManager: "", copyright: "" };
+const dept: Department = { id: "d", name: "x", password: "1234", firstSupervisor: "", academicYear: "", saturdayWork: false, meetingDay: 4, meetingFreq: "weekly", holidays: [] };
+
+describe("distribution", () => {
+  it("skips Friday, Saturday when off, and holidays", () => {
+    // Nov 1 2026 is Sunday
+    expect(planDates(settings, dept)).toEqual(["2026-11-01", "2026-11-02", "2026-11-04", "2026-11-05"]);
+  });
+  it("assigns private schools first, then public, and marks meeting/off days", () => {
+    const g = autoDistribute(settings, dept,
+      [{ id: "s", deptId: "d", name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0, 1, 4], privateSchoolIds: ["p"] }],
+      [{ id: "p", name: "خاصة", type: "private", address: "", phone: "", deptId: "d" }, { id: "u", name: "عامة", type: "public", address: "", phone: "", deptId: "d" }]);
+    expect(g["2026-11-01"]!["s"]).toBe("خاصة");
+    expect(g["2026-11-02"]!["s"]).toBe("عامة");
+    expect(g["2026-11-04"]!["s"]).toBe(OFF);
+    expect(g["2026-11-05"]!["s"]).toBe(MEETING);
+  });
+});

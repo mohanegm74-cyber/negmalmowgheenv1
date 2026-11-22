@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Data lives in a browser-local store (src/lib/store.ts, localStorage + storage-event sync) until Lovable Cloud is enabled; keep all reads/writes through useDB/setDB so swapping the backend touches one file.
+- Distribution rules are a pure function in src/lib/distribute.ts with tests beside it.
