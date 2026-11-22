@@ -16,26 +16,28 @@ export function planDates(settings: Settings, dept: Department): string[] {
   while (d <= end) {
     const wd = d.getUTCDay();
     const key = iso(d);
-    if (wd !== 5 && !(wd === 6 && !dept.saturdayWork) && !holidays.has(key)) out.push(key);
+    const meetingDay = dept.meetingFreq !== "none" && wd === dept.meetingDay;
+    if (wd !== 5 && (meetingDay || !(wd === 6 && !dept.saturdayWork)) && !holidays.has(key)) out.push(key);
     d.setUTCDate(d.getUTCDate() + 1);
   }
   return out;
 }
 
 /** Each supervisor's selected schools first, then the remaining department schools. */
-export function autoDistribute(settings: Settings, dept: Department, sups: Supervisor[], schools: School[]): Grid {
+export function autoDistribute(settings: Settings, dept: Department, sups: Supervisor[], schools: School[], variant = 0): Grid {
   const dates = planDates(settings, dept);
   const departmentSchools = schools.filter((s) => s.deptId === dept.id);
   const grid: Grid = {};
   let meetingCount = 0;
   const queues = sups.map((s, i) => {
     const chosen = selectedSchools(s, departmentSchools);
-    const priv = chosen.map((school) => school.name);
+    const pc = chosen.length;
+    const priv = chosen.map((_, k) => chosen[(k + variant) % pc]?.name ?? "").filter(Boolean);
     const chosenIds = new Set(chosen.map((school) => school.id));
     const publics = departmentSchools.filter((school) => !chosenIds.has(school.id));
     const n = publics.length;
     const rot = n ? publics.flatMap((_, k) => {
-      const school = publics[(k + i) % n];
+      const school = publics[(k + i + variant) % n];
       return school ? [school.name] : [];
     }) : [];
     return { priv, rot, p: 0, r: 0 };

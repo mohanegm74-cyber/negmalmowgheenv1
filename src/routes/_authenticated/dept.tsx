@@ -64,6 +64,7 @@ function Dept() {
 
 function DeptSettings({ dept }: { dept: Department }) {
   const [d, setD] = useState(dept);
+  useEffect(() => setD(dept), [dept]);
   const [hol, setHol] = useState("");
   const [saving, setSaving] = useState(false);
   const save = async (msg: string) => {

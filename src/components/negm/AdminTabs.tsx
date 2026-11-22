@@ -5,7 +5,7 @@ import { Btn, Panel, Table, inputCls } from "./Shell";
 import { DistGrid, ExportButtons, OfficialFrame, SupervisorsManager, archive } from "./shared";
 import { getDB, pin, refreshDB, setDB, uid, useDB } from "@/lib/store";
 import { autoDistribute } from "@/lib/distribute";
-import type { DB, Grid, Settings } from "@/lib/types";
+import { DAYS, type DB, type Department, type Grid, type Settings } from "@/lib/types";
 
 export function SettingsTab() {
   const db = useDB();
@@ -27,7 +27,7 @@ export function SettingsTab() {
 export function DepartmentsTab() {
   const db = useDB();
   const [name, setName] = useState(""); const [bulk, setBulk] = useState(""); const [q, setQ] = useState(""); const [edit, setEdit] = useState<{ id: string; name: string; password: string } | null>(null);
-  const base = { firstSupervisor: "", academicYear: "", saturdayWork: false, meetingDay: 4, meetingFreq: "none" as const, holidays: [] };
+  const base = { firstSupervisor: "", academicYear: "", saturdayWork: false, meetingDay: 4, meetingFreq: "weekly" as const, holidays: [] };
   const add = async () => {
     if (!name.trim()) return void toast.error("اسم القسم مطلوب");
     try {
@@ -86,9 +86,9 @@ export function SupervisorsTab() {
 export function DistributionTab() {
   const db = useDB();
   const [deptId, setDeptId] = useState(db.departments[0]?.id ?? ""); const [grid, setGrid] = useState<Grid>({});
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState(false); const [variant, setVariant] = useState(0);
   const dept = db.departments.find((d) => d.id === deptId); const sups = db.supervisors.filter((s) => s.deptId === deptId);
-  const run = async () => {
+  const run = async (fresh = false) => {
     if (running) return;
     setRunning(true);
     try {
@@ -98,7 +98,8 @@ export function DistributionTab() {
       if (!latest.settings.startDate || !latest.settings.endDate) return void toast.error("حدد تاريخ بداية ونهاية الخطة من الإعدادات");
       const currentSups = latest.supervisors.filter((item) => item.deptId === deptId);
       if (!currentSups.length) return void toast.error("لا يوجد موجهون لهذا القسم");
-      setGrid(autoDistribute(latest.settings, currentDept, currentSups, latest.schools));
+      const next = fresh ? variant + 1 : 0; setVariant(next);
+      setGrid(autoDistribute(latest.settings, currentDept, currentSups, latest.schools, next));
       toast.success("تم التوزيع وفق أحدث التعديلات المحفوظة");
     } catch {
       toast.error("تعذر تحديث البيانات؛ لم تتم إعادة التوزيع. أعد المحاولة.");
@@ -119,9 +120,14 @@ export function DistributionTab() {
   return (
     <Panel title="التوزيع الآلي" actions={<>
       <select disabled={running} className={inputCls + " w-48"} value={deptId} onChange={(e) => loadSaved(e.target.value)}>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-      <Btn disabled={running} onClick={run}>{running ? "جارٍ التوزيع…" : "بدء التوزيع الآلي"}</Btn><Btn disabled={running} variant="ghost" onClick={run}>إعادة التوزيع</Btn>
+      <Btn disabled={running} onClick={() => run()}>{running ? "جارٍ التوزيع…" : "بدء التوزيع الآلي"}</Btn><Btn disabled={running} variant="ghost" onClick={() => run(true)}>إعادة التوزيع</Btn>
       <Btn disabled={running} variant="gold" onClick={() => save(false)}>حفظ التوزيع</Btn><Btn disabled={running} variant="gold" className="shimmer" onClick={() => save(true)}>إرسال للأقسام</Btn>
       <ExportButtons targetId="dist-print" name={`توزيع-${dept?.name ?? ""}`} /></>}>
+      {dept && <div className="no-print mb-3 flex flex-wrap items-end gap-2 rounded-lg border p-2 text-sm">
+        <label className="font-bold">يوم اجتماع القسم<select aria-label="يوم الاجتماع" className={inputCls + " w-36"} value={dept.meetingDay} onChange={(e) => setDB((db) => ({ ...db, departments: db.departments.map((x) => x.id === dept.id ? { ...x, meetingDay: +e.target.value } : x) }))}>{[6, 0, 1, 2, 3, 4].map((d) => <option key={d} value={d}>{DAYS[d]}</option>)}</select></label>
+        <label className="font-bold">التكرار<select aria-label="تكرار الاجتماع" className={inputCls + " w-36"} value={dept.meetingFreq} onChange={(e) => setDB((db) => ({ ...db, departments: db.departments.map((x) => x.id === dept.id ? { ...x, meetingFreq: e.target.value as Department["meetingFreq"] } : x) }))}><option value="weekly">أسبوعي</option><option value="biweekly">كل أسبوعين</option><option value="none">لا يوجد</option></select></label>
+        <span className="text-xs text-muted-foreground">تُحدَّث تلقائياً بأي تعديل يرسله القسم، وتُطبق عند إعادة التوزيع.</span>
+      </div>}
       <p className="no-print mb-2 text-xs text-muted-foreground">يمكنك النقر على أي خلية لتعديلها يدوياً.</p>
       <OfficialFrame id="dist-print" dept={dept?.name ?? "—"} month={db.settings.month}>
         <DistGrid grid={grid} sups={sups} onEdit={(d, s, v) => setGrid((g) => ({ ...g, [d]: { ...g[d], [s]: v } }))} />

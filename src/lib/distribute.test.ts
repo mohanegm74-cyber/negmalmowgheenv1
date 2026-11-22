@@ -38,3 +38,15 @@ describe("distribution", () => {
     expect(g["2026-11-01"]?.["s2"]).toBe("خاصة ثانية");
   });
 });
+
+describe("redistribution and meetings", () => {
+  const sup = { id: "s", deptId: "d", name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0, 1, 2, 3, 4, 6], privateSchoolIds: [] };
+  const schools = ["أ", "ب", "ج"].map((n) => ({ id: n, name: n, type: "public" as const, address: "", phone: "", deptId: "d" }));
+  it("changes the plan on each redistribution", () => {
+    expect(autoDistribute(settings, dept, [sup], schools, 1)["2026-11-01"]?.["s"]).not.toBe(autoDistribute(settings, dept, [sup], schools, 0)["2026-11-01"]?.["s"]);
+  });
+  it("keeps the meeting day even on an off Saturday", () => {
+    const g = autoDistribute(settings, { ...dept, meetingDay: 6 }, [sup], schools);
+    expect(g["2026-11-07"]?.["s"]).toBe(MEETING);
+  });
+});
