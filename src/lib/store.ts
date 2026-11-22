@@ -6,6 +6,7 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import { ADMIN_EMAIL, cloudPassword, departmentEmail, departmentIdFromEmail } from "./cloud-auth";
 import { ensureAdminAccount, syncDepartmentAccount } from "./cloud.functions";
 import type { ArchiveItem, DB, Department, Grid, MeetingFreq, Settings, Supervisor } from "./types";
+import { generalSchools, selectedSchools } from "./schools";
 
 const LEGACY_KEY = "negm-v1-db";
 const LOCAL_BACKUP_KEY = "negm-v2-local-backup";
@@ -49,15 +50,11 @@ function emptyDepartment(id = "", name = ""): Department {
 function normalizeDB(db: DB): DB {
   const departments = Array.isArray(db.departments) ? db.departments : [];
   const deptIds = new Set(departments.map((department) => department.id));
-  const schools = (Array.isArray(db.schools) ? db.schools : []).filter((school) => deptIds.has(school.deptId));
-  const schoolById = new Map(schools.map((school) => [school.id, school]));
+  const schools = generalSchools((Array.isArray(db.schools) ? db.schools : []).filter((school) => deptIds.has(school.deptId)));
   const supervisors = (Array.isArray(db.supervisors) ? db.supervisors : [])
     .filter((supervisor) => deptIds.has(supervisor.deptId))
     .map((supervisor) => {
-      const privateSchoolIds = (supervisor.privateSchoolIds ?? []).filter((id) => {
-        const school = schoolById.get(id);
-        return school?.deptId === supervisor.deptId && school.type === "private";
-      });
+      const privateSchoolIds = selectedSchools({ ...supervisor, privateSchoolIds: supervisor.privateSchoolIds ?? [] }, schools).map((school) => school.id);
       return privateSchoolIds.length === supervisor.privateSchoolIds?.length
         ? supervisor
         : { ...supervisor, privateSchoolIds };
@@ -187,7 +184,7 @@ async function loadCloudDB() {
       meetingFreq: meetingFreq(row.meeting_freq), holidays: row.holidays,
     })),
     schools: (schoolsResult.data ?? []).map((row) => ({
-      id: row.id, name: row.name, type: row.type === "private" ? "private" : "public",
+      id: row.id, name: row.name, type: "public",
       address: row.address, phone: row.phone, deptId: row.dept_id,
     })),
     supervisors: (supervisorsResult.data ?? []).map((row) => ({

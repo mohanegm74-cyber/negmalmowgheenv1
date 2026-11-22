@@ -1,4 +1,5 @@
 import type { Department, Grid, School, Settings, Supervisor } from "./types";
+import { selectedSchools } from "./schools";
 
 export const MEETING = "اجتماع القسم";
 export const OFF = "—";
@@ -21,17 +22,22 @@ export function planDates(settings: Settings, dept: Department): string[] {
   return out;
 }
 
-/** Private schools of each supervisor first, then the department's public schools in rotation. */
+/** Each supervisor's selected schools first, then the remaining department schools. */
 export function autoDistribute(settings: Settings, dept: Department, sups: Supervisor[], schools: School[]): Grid {
   const dates = planDates(settings, dept);
-  const byId = new Map(schools.map((s) => [s.id, s]));
-  const publics = schools.filter((s) => s.deptId === dept.id && s.type === "public");
+  const departmentSchools = schools.filter((s) => s.deptId === dept.id);
   const grid: Grid = {};
   let meetingCount = 0;
   const queues = sups.map((s, i) => {
-    const priv = s.privateSchoolIds.map((id) => byId.get(id)?.name).filter(Boolean) as string[];
+    const chosen = selectedSchools(s, departmentSchools);
+    const priv = chosen.map((school) => school.name);
+    const chosenIds = new Set(chosen.map((school) => school.id));
+    const publics = departmentSchools.filter((school) => !chosenIds.has(school.id));
     const n = publics.length;
-    const rot = n ? publics.map((_, k) => publics[(k + i) % n]!.name) : [];
+    const rot = n ? publics.flatMap((_, k) => {
+      const school = publics[(k + i) % n];
+      return school ? [school.name] : [];
+    }) : [];
     return { priv, rot, p: 0, r: 0 };
   });
   for (const date of dates) {
@@ -43,12 +49,13 @@ export function autoDistribute(settings: Settings, dept: Department, sups: Super
     }
     const row: Record<string, string> = {};
     sups.forEach((s, i) => {
-      const q = queues[i]!;
+      const q = queues[i];
+      if (!q) return;
       if (isMeeting) row[s.id] = MEETING;
       else if (!s.workDays.includes(wd)) row[s.id] = OFF;
-      else if (q.p < q.priv.length) row[s.id] = q.priv[q.p++]!;
-      else if (q.rot.length) row[s.id] = q.rot[q.r++ % q.rot.length]!;
-      else if (q.priv.length) row[s.id] = q.priv[q.p++ % q.priv.length]!;
+      else if (q.p < q.priv.length) row[s.id] = q.priv[q.p++] ?? OFF;
+      else if (q.rot.length) row[s.id] = q.rot[q.r++ % q.rot.length] ?? OFF;
+      else if (q.priv.length) row[s.id] = q.priv[q.p++ % q.priv.length] ?? OFF;
       else row[s.id] = OFF;
     });
     grid[date] = row;

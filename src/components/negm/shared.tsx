@@ -13,9 +13,9 @@ export function archive(kind: "department" | "school" | "supervisor" | "distribu
 export function SchoolsManager({ deptId, allowDeptPick }: { deptId?: string; allowDeptPick?: boolean }) {
   const db = useDB();
   const [f, setF] = useState<Omit<School, "id">>({ name: "", type: "public", address: "", phone: "", deptId: deptId ?? "" });
-  const [bulk, setBulk] = useState(""); const [q, setQ] = useState(""); const [type, setType] = useState("all");
+  const [bulk, setBulk] = useState(""); const [q, setQ] = useState("");
   const [edit, setEdit] = useState<string | null>(null);
-  const list = db.schools.filter((s) => (!deptId || s.deptId === deptId) && (type === "all" || s.type === type) && s.name.includes(q));
+  const list = db.schools.filter((s) => (!deptId || s.deptId === deptId) && s.name.includes(q));
   const dName = (id: string) => db.departments.find((d) => d.id === id)?.name ?? "—";
   const save = () => {
     if (!f.name.trim()) return void toast.error("اسم المدرسة مطلوب");
@@ -26,28 +26,26 @@ export function SchoolsManager({ deptId, allowDeptPick }: { deptId?: string; all
   const addBulk = () => {
     const did = f.deptId; if (!did) return void toast.error("اختر القسم");
     const rows = bulk.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-      const [name = "", t = "", address = "", phone = ""] = l.split(/\t|,|،/).map((x) => x.trim());
-      return { id: uid(), name, type: (t.includes("خاص") ? "private" : "public") as School["type"], address, phone, deptId: did };
+      const [name = "", address = "", phone = ""] = l.split(/\t|,|،/).map((x) => x.trim());
+      return { id: uid(), name, type: "public" as const, address, phone, deptId: did };
     });
     setDB((db) => ({ ...db, schools: [...db.schools, ...rows] })); setBulk(""); toast.success(`تمت إضافة ${rows.length} مدرسة`);
   };
   return (<>
     <Panel title={edit ? "تعديل مدرسة" : "إضافة مدرسة"} actions={<Btn onClick={save}>{edit ? "تعديل" : "حفظ"}</Btn>}>
-      <div className="grid gap-2 md:grid-cols-5">
+      <div className="grid gap-2 md:grid-cols-4">
         <input className={inputCls} placeholder="اسم المدرسة" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as School["type"] })}><option value="public">عامة</option><option value="private">خاصة</option></select>
         <input className={inputCls} placeholder="العنوان" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
         <input className={inputCls} placeholder="الهاتف" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
         {allowDeptPick && <select className={inputCls} value={f.deptId} onChange={(e) => setF({ ...f, deptId: e.target.value })}><option value="">— القسم —</option>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
       </div>
     </Panel>
-    <Panel title="إضافة جماعية (سطر لكل مدرسة: الاسم، النوع، العنوان، الهاتف)" actions={<Btn variant="gold" onClick={addBulk}>حفظ الكل</Btn>}>
-      <textarea className={inputCls + " h-28"} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={"مدرسة النور، عامة\nمدرسة الأمل، خاصة"} />
+    <Panel title="إضافة جماعية (سطر لكل مدرسة: الاسم، العنوان، الهاتف)" actions={<Btn variant="gold" onClick={addBulk}>حفظ الكل</Btn>}>
+      <textarea className={inputCls + " h-28"} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={"مدرسة النور، أبوحماد، 0550000000\nمدرسة الأمل، الشرقية، 0550000001"} />
     </Panel>
     <Panel title={`المدارس (${list.length})`} actions={<>
-      <input className={inputCls + " w-48"} placeholder="بحث…" value={q} onChange={(e) => setQ(e.target.value)} />
-      <select className={inputCls + " w-32"} value={type} onChange={(e) => setType(e.target.value)}><option value="all">الكل</option><option value="public">عامة</option><option value="private">خاصة</option></select></>}>
-      <Table head={["المدرسة", "النوع", "العنوان", "الهاتف", "القسم", ""]} rows={list.map((s) => [s.name, s.type === "private" ? "خاصة" : "عامة", s.address, s.phone, dName(s.deptId),
+      <input className={inputCls + " w-48"} placeholder="بحث…" value={q} onChange={(e) => setQ(e.target.value)} /></>}>
+      <Table head={["المدرسة", "العنوان", "الهاتف", "القسم", ""]} rows={list.map((s) => [s.name, s.address, s.phone, dName(s.deptId),
         <div className="flex gap-1" key="a"><Btn variant="ghost" onClick={() => { setEdit(s.id); setF(s); }}>تعديل</Btn>
           <Btn variant="danger" onClick={() => { archive("school", s.name, s); setDB((db) => ({ ...db, schools: db.schools.filter((x) => x.id !== s.id) })); }}>حذف</Btn></div>])} />
     </Panel>
@@ -62,7 +60,7 @@ export function SupervisorsManager({ deptId }: { deptId: string }) {
   const db = useDB();
   const [f, setF] = useState(emptySup(deptId)); const [edit, setEdit] = useState<string | null>(null); const [bulk, setBulk] = useState("");
   const [pasteSchools, setPasteSchools] = useState(""); const [saving, setSaving] = useState(false);
-  const privates = db.schools.filter((s) => s.deptId === deptId && s.type === "private");
+  const privates = db.schools.filter((s) => s.deptId === deptId);
   const list = db.supervisors.filter((s) => s.deptId === deptId);
   const privateNames = (supervisor: Supervisor) => supervisor.privateSchoolIds
     .map((id) => db.schools.find((school) => school.id === id)?.name)
@@ -74,7 +72,7 @@ export function SupervisorsManager({ deptId }: { deptId: string }) {
       const names = pasteSchools.split("\n").map((x) => x.trim()).filter(Boolean);
       const matched = privates.filter((school) => names.includes(school.name));
       const missing = names.filter((name) => !privates.some((school) => school.name === name));
-      if (missing.length) return void toast.error(`أضف هذه المدارس كمدارس خاصة أولاً: ${missing.join("، ")}`);
+      if (missing.length) return void toast.error(`هذه المدارس غير موجودة في القسم: ${missing.join("، ")}`);
       ids = [...new Set([...ids, ...matched.map((school) => school.id)])];
     }
     setSaving(true);
@@ -104,10 +102,9 @@ export function SupervisorsManager({ deptId }: { deptId: string }) {
       <div className="grid gap-2 md:grid-cols-4">{supFields.map(([k, l]) => <input key={k} className={inputCls} placeholder={l} type={k === "qualDate" ? "date" : "text"} value={f[k] as string} onChange={(e) => setF({ ...f, [k]: e.target.value })} />)}</div>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm"><b>أيام العمل:</b>{[6, 0, 1, 2, 3, 4].map((d) => <label key={d} className="flex items-center gap-1"><input type="checkbox" checked={f.workDays.includes(d)} onChange={() => toggleDay(d)} />{DAYS[d]}</label>)}</div>
       <div className="mt-3 rounded-lg border bg-accent/40 p-3 text-sm"><b>المدارس الخاصة بالموجه ({f.privateSchoolIds.length} مختارة):</b>
-        <p className="mt-1 text-xs text-muted-foreground">تُوزع هذه المدارس على الموجه أولاً، ثم تُستخدم مدارس القسم العامة عند عدم وجود مدرسة خاصة متاحة.</p>
-        <div className="mt-2 flex flex-wrap gap-2">{privates.length === 0 && <span className="text-muted-foreground">لا توجد مدارس خاصة مضافة — أضفها من تبويب إضافة المدارس أولاً</span>}
+        <div className="mt-2 flex flex-wrap gap-2">{privates.length === 0 && <span className="text-muted-foreground">لا توجد مدارس في هذا القسم</span>}
           {privates.map((p) => <label key={p.id} className="flex cursor-pointer items-center gap-1 rounded border bg-card px-2 py-1"><input type="checkbox" checked={f.privateSchoolIds.includes(p.id)} onChange={() => togglePriv(p.id)} />{p.name}</label>)}</div>
-        <textarea className={inputCls + " mt-2 h-16"} placeholder="أو الصق أسماء المدارس الخاصة المضافة مسبقاً (سطر لكل مدرسة)" value={pasteSchools} onChange={(e) => setPasteSchools(e.target.value)} />
+        <textarea className={inputCls + " mt-2 h-16"} placeholder="أسماء المدارس المختارة (سطر لكل مدرسة)" value={pasteSchools} onChange={(e) => setPasteSchools(e.target.value)} />
       </div>
     </Panel>
     <Panel title="إضافة جماعية (الاسم، الوظيفة، القرار، الكود، الهاتف، الرقم القومي، المؤهل، تاريخ المؤهل)" actions={<Btn variant="gold" onClick={addBulk}>حفظ الكل</Btn>}>
@@ -200,7 +197,7 @@ export function Reports({ fixedDeptId }: { fixedDeptId?: string }) {
   const visits = (name: string) => dist ? Object.values(dist.grid).reduce((n, r) => n + Object.values(r).filter((v) => v === name).length, 0) : 0;
   let body: ReactNode;
   if (kind === "supervisors") body = <Table head={["الاسم", "الوظيفة", "القرار", "الكود", "الهاتف", "المؤهل"]} rows={sups.map((s) => [s.name, s.job, s.decision, s.code, s.phone, s.qualification])} />;
-  else if (kind === "schools") body = <Table head={["المدرسة", "النوع", "العنوان", "الهاتف"]} rows={schools.map((s) => [s.name, s.type === "private" ? "خاصة" : "عامة", s.address, s.phone])} />;
+  else if (kind === "schools") body = <Table head={["المدرسة", "العنوان", "الهاتف"]} rows={schools.map((s) => [s.name, s.address, s.phone])} />;
   else if (kind === "visits") body = <Table head={["المدرسة", "عدد الزيارات"]} rows={schools.map((s) => [s.name, visits(s.name)])} />;
   else body = dist ? <DistGrid grid={dist.grid} sups={sups} /> : <p className="p-6 text-center text-muted-foreground">لم يتم حفظ توزيع لهذا القسم بعد</p>;
   return (

@@ -124,13 +124,13 @@ export function StatsTab() {
   db.distributions.forEach((d) => Object.values(d.grid).forEach((r) => Object.entries(r).forEach(([sid, v]) => { if (v && v !== "—" && v !== "اجتماع القسم") { visits[v] = (visits[v] ?? 0) + 1; supVisits[sid] = (supVisits[sid] ?? 0) + 1; } })));
   const deptData = db.departments.map((d) => ({ name: d.name, موجهين: db.supervisors.filter((s) => s.deptId === d.id).length, مدارس: db.schools.filter((s) => s.deptId === d.id).length }));
   const supData = db.supervisors.map((s) => ({ name: s.name, زيارات: supVisits[s.id] ?? 0 }));
-  const types = [{ name: "عامة", value: db.schools.filter((s) => s.type === "public").length }, { name: "خاصة", value: db.schools.filter((s) => s.type === "private").length }];
+  const schoolData = db.departments.map((d) => ({ name: d.name, value: db.schools.filter((s) => s.deptId === d.id).length }));
   const cards = [["الأقسام", db.departments.length], ["الموجهون", db.supervisors.length], ["المدارس", db.schools.length], ["إجمالي الزيارات", Object.values(visits).reduce((a, b) => a + b, 0)], ["الشهر", db.settings.month || "—"], ["الإجازات", db.settings.holidays.length]];
   return (<>
     <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">{cards.map(([l, v]) => <div key={l} className="shimmer rounded-xl bg-navy-gradient p-4 text-center text-primary-foreground"><div className="text-2xl font-extrabold text-gold">{v}</div><div className="text-xs">{l}</div></div>)}</div>
     <div className="grid gap-4 md:grid-cols-2">
       <Panel title="الأقسام (موجهون/مدارس)"><div className="h-64"><ResponsiveContainer><BarChart data={deptData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip /><Bar dataKey="موجهين" fill="var(--royal)" /><Bar dataKey="مدارس" fill="var(--gold)" /></BarChart></ResponsiveContainer></div></Panel>
-      <Panel title="أنواع المدارس"><div className="h-64"><ResponsiveContainer><PieChart><Pie data={types} dataKey="value" nameKey="name" outerRadius={90} label>{types.map((_, i) => <Cell key={i} fill={i ? "var(--gold)" : "var(--nav)"} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></Panel>
+      <Panel title="مدارس الأقسام"><div className="h-64"><ResponsiveContainer><PieChart><Pie data={schoolData} dataKey="value" nameKey="name" outerRadius={90} label>{schoolData.map((_, i) => <Cell key={i} fill={i % 2 ? "var(--gold)" : "var(--nav)"} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></Panel>
       <Panel title="زيارات الموجهين"><div className="h-64"><ResponsiveContainer><BarChart data={supData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip /><Bar dataKey="زيارات" fill="var(--nav)" /></BarChart></ResponsiveContainer></div></Panel>
       <Panel title="زيارات المدارس" actions={<ExportButtons targetId="school-stats" name="إحصائيات-المدارس" />}><div id="school-stats"><Table head={["المدرسة", "الزيارات"]} rows={db.schools.map((s) => [s.name, visits[s.name] ?? 0])} /></div></Panel>
     </div>
