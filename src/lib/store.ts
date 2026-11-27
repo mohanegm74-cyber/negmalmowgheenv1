@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { ADMIN_EMAIL, cloudPassword, departmentEmail, departmentIdFromEmail } from "./cloud-auth";
-import { ensureAdminAccount, syncDepartmentAccount } from "./cloud.functions";
+import { cloudPassword, departmentEmail, departmentIdFromEmail } from "./cloud-auth";
+import { adminSignIn, ensureAdminAccount, syncDepartmentAccount } from "./cloud.functions";
 import type { ArchiveItem, DB, Department, Grid, MeetingFreq, Settings, Supervisor } from "./types";
 import { generalSchools, selectedSchools } from "./schools";
 
@@ -276,12 +276,9 @@ export function useCloudSession(requiredRole: Session["role"]) {
 }
 
 export async function loginAdmin(username: string, password: string) {
-  if (username !== "admin") throw new Error("بيانات الدخول غير صحيحة");
   await ensureAdminAccount();
-  const { error } = await supabase.auth.signInWithPassword({
-    email: ADMIN_EMAIL,
-    password: cloudPassword("admin", password),
-  });
+  const tokens = await adminSignIn({ data: { username, password } }).catch(() => null);
+  const { error } = tokens ? await supabase.auth.setSession(tokens) : { error: true };
   if (error) throw new Error("بيانات الدخول غير صحيحة");
   return initialiseAuthenticatedStore();
 }

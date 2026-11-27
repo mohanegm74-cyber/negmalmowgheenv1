@@ -5,6 +5,7 @@ import { Logo } from "@/components/negm/Logo";
 import { inputCls } from "@/components/negm/Shell";
 import { loadPublicData, loginAdmin, loginDepartment, useDB } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [
@@ -69,6 +70,12 @@ function Login() {
         <button disabled={busy} className="shimmer w-full rounded-lg bg-gold py-3 font-extrabold text-navy-deep hover:opacity-90 disabled:opacity-60">
           {busy ? "جارٍ تسجيل الدخول…" : "تسجيل الدخول"}
         </button>
+        {mode === "admin" && <button type="button" onClick={async () => {
+          const email = window.prompt("أدخل البريد الإلكتروني المسجل لحساب الإدارة");
+          if (!email) return;
+          await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` });
+          toast.success("إذا كان البريد مسجلاً فستصلك رسالة لإعادة تعيين كلمة المرور");
+        }} className="mt-3 w-full text-center text-xs font-bold text-royal underline">نسيت كلمة المرور؟</button>}
         <p className="mt-3 text-center text-xs text-muted-foreground">البيانات مشتركة ومحفوظة سحابياً بين الإدارة والأقسام</p>
       </form>
       <footer className="mt-10 space-y-1 text-center text-xs opacity-85">

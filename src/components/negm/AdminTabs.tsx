@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getAdminAccount, updateAdminAccount } from "@/lib/cloud.functions";
 import { toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Cell } from "recharts";
 import { Btn, Panel, Table, inputCls } from "./Shell";
@@ -20,6 +21,31 @@ export function SettingsTab() {
       <div className="mt-4 text-sm font-bold">الإجازات الرسمية</div>
       <div className="mt-1 flex gap-2"><input type="date" className={inputCls + " w-48"} value={hol} onChange={(e) => setHol(e.target.value)} /><Btn variant="gold" onClick={() => hol && setS({ ...s, holidays: [...new Set([...s.holidays, hol])] })}>إضافة</Btn></div>
       <div className="mt-2 flex flex-wrap gap-2">{s.holidays.map((h) => <button key={h} onClick={() => setS({ ...s, holidays: s.holidays.filter((x) => x !== h) })} className="rounded-full bg-accent px-3 py-1 text-xs">{h} ✕</button>)}</div>
+    </Panel>
+  );
+}
+
+export function AdminAccountPanel() {
+  const [f, setF] = useState({ username: "", email: "", currentPassword: "", newPassword: "", confirm: "" });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void getAdminAccount().then((a) => setF((x) => ({ ...x, ...a }))).catch(() => toast.error("تعذر تحميل بيانات الحساب")); }, []);
+  const save = async () => {
+    if (!f.currentPassword) return void toast.error("أدخل كلمة المرور الحالية للتأكيد");
+    if (f.newPassword !== f.confirm) return void toast.error("تأكيد كلمة المرور غير مطابق");
+    setBusy(true);
+    try {
+      await updateAdminAccount({ data: { username: f.username, email: f.email, currentPassword: f.currentPassword, newPassword: f.newPassword } });
+      setF((x) => ({ ...x, currentPassword: "", newPassword: "", confirm: "" })); toast.success("تم حفظ بيانات الدخول");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر الحفظ"); } finally { setBusy(false); }
+  };
+  const field = (k: keyof typeof f, l: string, type = "text") => <label className="text-sm font-bold">{l}<input type={type} className={inputCls} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
+  return (
+    <Panel title="حساب الإدارة (اسم المستخدم وكلمة المرور)" actions={<Btn disabled={busy} onClick={save}>{busy ? "جارٍ الحفظ…" : "حفظ بيانات الدخول"}</Btn>}>
+      <div className="grid gap-3 md:grid-cols-3">
+        {field("username", "اسم المستخدم")}{field("email", "البريد الإلكتروني للاستعادة", "email")}{field("currentPassword", "كلمة المرور الحالية", "password")}
+        {field("newPassword", "كلمة المرور الجديدة (اختياري)", "password")}{field("confirm", "تأكيد كلمة المرور الجديدة", "password")}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">أضف بريدك لتتمكن من استعادة كلمة المرور من صفحة الدخول عبر «نسيت كلمة المرور؟».</p>
     </Panel>
   );
 }
