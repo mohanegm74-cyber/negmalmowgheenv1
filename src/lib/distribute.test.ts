@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoDistribute, MEETING, OFF, planDates } from "./distribute";
+import { autoDistribute, MEETING, OFF, planDates, previousMonthGrid } from "./distribute";
 import type { Department, Settings } from "./types";
 
 const settings: Settings = { adminName: "", startDate: "2026-11-01", endDate: "2026-11-07", month: "", holidays: ["2026-11-03"], designer: "", followupManager: "", generalManager: "", copyright: "" };
@@ -48,5 +48,23 @@ describe("redistribution and meetings", () => {
   it("keeps the meeting day even on an off Saturday", () => {
     const g = autoDistribute(settings, { ...dept, meetingDay: 6 }, [sup], schools);
     expect(g["2026-11-07"]?.["s"]).toBe(MEETING);
+  });
+  it("starts with schools that were not visited in the previous month", () => {
+    const sup = { id: "s", deptId: "d", name: "", job: "", decision: "", code: "", phone: "", nationalId: "", qualification: "", qualDate: "", workDays: [0, 1, 2, 3, 4], privateSchoolIds: [] };
+    const list = ["أ", "ب", "ج"].map((name) => ({ id: name, name, type: "public" as const, address: "", phone: "", deptId: "d" }));
+    const g = autoDistribute(settings, dept, [sup], list, 0, { "2026-10-01": { s: "أ" }, "2026-10-04": { s: "ب" } });
+    expect(g["2026-11-01"]?.["s"]).toBe("ج");
+    expect(g["2026-11-02"]?.["s"]).toBe("أ");
+  });
+  it("takes the previous plan from another month of the same department", () => {
+    const base = { sent: true };
+    const found = previousMonthGrid([
+      { ...base, id: "1", deptId: "d", month: "مارس", createdAt: "2027-03-01T00:00:00Z", grid: { a: {} } },
+      { ...base, id: "2", deptId: "d", month: "فبراير", createdAt: "2027-02-01T00:00:00Z", grid: { b: {} } },
+      { ...base, id: "3", deptId: "d", month: "يناير", createdAt: "2027-01-01T00:00:00Z", grid: { c: {} } },
+      { ...base, id: "4", deptId: "x", month: "فبراير", createdAt: "2027-02-20T00:00:00Z", grid: { z: {} } },
+    ], "d", "مارس");
+    expect(found).toEqual({ b: {} });
+    expect(previousMonthGrid([], "d", "مارس")).toBeUndefined();
   });
 });

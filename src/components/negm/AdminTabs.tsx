@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, Pie, PieChart, ResponsiveContainer, Toolt
 import { Btn, Panel, Table, inputCls } from "./Shell";
 import { DistGrid, ExportButtons, OfficialFrame, SupervisorsManager, archive } from "./shared";
 import { getDB, pin, refreshDB, setDB, uid, useDB } from "@/lib/store";
-import { autoDistribute } from "@/lib/distribute";
+import { autoDistribute, previousMonthGrid } from "@/lib/distribute";
 import { DAYS, type DB, type Department, type Grid, type Settings } from "@/lib/types";
 
 export function SettingsTab() {
@@ -125,7 +125,7 @@ export function DistributionTab() {
       const currentSups = latest.supervisors.filter((item) => item.deptId === deptId);
       if (!currentSups.length) return void toast.error("لا يوجد موجهون لهذا القسم");
       const next = fresh ? variant + 1 : 0; setVariant(next);
-      setGrid(autoDistribute(latest.settings, currentDept, currentSups, latest.schools, next));
+      setGrid(autoDistribute(latest.settings, currentDept, currentSups, latest.schools, next, previousMonthGrid(latest.distributions, deptId, latest.settings.month)));
       toast.success("تم التوزيع وفق أحدث التعديلات المحفوظة");
     } catch {
       toast.error("تعذر تحديث البيانات؛ لم تتم إعادة التوزيع. أعد المحاولة.");
@@ -137,7 +137,7 @@ export function DistributionTab() {
     if (!dept || !Object.keys(grid).length) return void toast.error("لا يوجد توزيع للحفظ");
     try {
       await setDB((db) => ({ ...db,
-        distributions: [{ id: uid(), deptId: dept.id, month: db.settings.month, createdAt: new Date().toISOString(), sent: send, grid }, ...db.distributions.filter((d) => d.deptId !== dept.id)],
+        distributions: [{ id: uid(), deptId: dept.id, month: db.settings.month, createdAt: new Date().toISOString(), sent: send, grid }, ...db.distributions.filter((d) => d.deptId !== dept.id || d.month !== db.settings.month)],
         notices: [{ id: uid(), deptId: dept.id, text: send ? `تم إرسال توزيع جديد لقسمكم — ${db.settings.month}` : `تم حفظ توزيع جديد لقسمكم — ${db.settings.month}`, at: new Date().toISOString(), read: false }, ...db.notices] }));
       toast.success(send ? "تم الإرسال للقسم وإشعاره" : "تم حفظ التوزيع");
     } catch { /* The store reports the cloud error. */ }
@@ -154,7 +154,7 @@ export function DistributionTab() {
         <label className="font-bold">التكرار<select aria-label="تكرار الاجتماع" className={inputCls + " w-36"} value={dept.meetingFreq} onChange={(e) => setDB((db) => ({ ...db, departments: db.departments.map((x) => x.id === dept.id ? { ...x, meetingFreq: e.target.value as Department["meetingFreq"] } : x) }))}><option value="weekly">أسبوعي</option><option value="biweekly">كل أسبوعين</option><option value="none">لا يوجد</option></select></label>
         <span className="text-xs text-muted-foreground">تُحدَّث تلقائياً بأي تعديل يرسله القسم، وتُطبق عند إعادة التوزيع.</span>
       </div>}
-      <p className="no-print mb-2 text-xs text-muted-foreground">يمكنك النقر على أي خلية لتعديلها يدوياً.</p>
+      <p className="no-print mb-2 text-xs text-muted-foreground">يبدأ التوزيع بالمدارس التي لم تُزر في خطة الشهر السابق المحفوظة. يمكنك النقر على أي خلية لتعديلها يدوياً.</p>
       <OfficialFrame id="dist-print" dept={dept?.name ?? "—"} month={db.settings.month}>
         <DistGrid grid={grid} sups={sups} onEdit={(d, s, v) => setGrid((g) => ({ ...g, [d]: { ...g[d], [s]: v } }))} />
       </OfficialFrame>

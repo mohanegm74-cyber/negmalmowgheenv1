@@ -1,4 +1,4 @@
-import type { Department, Grid, School, Settings, Supervisor } from "./types";
+import type { Department, Distribution, Grid, School, Settings, Supervisor } from "./types";
 import { selectedSchools } from "./schools";
 
 export const MEETING = "اجتماع القسم";
@@ -23,23 +23,37 @@ export function planDates(settings: Settings, dept: Department): string[] {
   return out;
 }
 
-/** Each supervisor's selected schools first, then the remaining department schools. */
-export function autoDistribute(settings: Settings, dept: Department, sups: Supervisor[], schools: School[], variant = 0): Grid {
+/** The department's most recent plan for a month other than the one being planned. */
+export function previousMonthGrid(distributions: Distribution[], deptId: string, month: string): Grid | undefined {
+  return distributions
+    .filter((item) => item.deptId === deptId && item.month !== month)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.grid;
+}
+
+function rotate<T>(items: T[], by: number): T[] {
+  const n = items.length;
+  return n ? items.map((_, k) => items[(k + by) % n] as T) : [];
+}
+
+/**
+ * Each supervisor's selected schools first, then the remaining department schools.
+ * Within each group, schools that were not visited in the previous month's plan come first.
+ */
+export function autoDistribute(settings: Settings, dept: Department, sups: Supervisor[], schools: School[], variant = 0, previous?: Grid): Grid {
   const dates = planDates(settings, dept);
   const departmentSchools = schools.filter((s) => s.deptId === dept.id);
+  const visited = new Set(Object.values(previous ?? {}).flatMap((row) => Object.values(row)));
+  const missedFirst = (list: School[], by: number) => [
+    ...rotate(list.filter((school) => !visited.has(school.name)), by),
+    ...rotate(list.filter((school) => visited.has(school.name)), by),
+  ].map((school) => school.name).filter(Boolean);
   const grid: Grid = {};
   let meetingCount = 0;
   const queues = sups.map((s, i) => {
     const chosen = selectedSchools(s, departmentSchools);
-    const pc = chosen.length;
-    const priv = chosen.map((_, k) => chosen[(k + variant) % pc]?.name ?? "").filter(Boolean);
+    const priv = missedFirst(chosen, variant);
     const chosenIds = new Set(chosen.map((school) => school.id));
-    const publics = departmentSchools.filter((school) => !chosenIds.has(school.id));
-    const n = publics.length;
-    const rot = n ? publics.flatMap((_, k) => {
-      const school = publics[(k + i + variant) % n];
-      return school ? [school.name] : [];
-    }) : [];
+    const rot = missedFirst(departmentSchools.filter((school) => !chosenIds.has(school.id)), i + variant);
     return { priv, rot, p: 0, r: 0 };
   });
   for (const date of dates) {

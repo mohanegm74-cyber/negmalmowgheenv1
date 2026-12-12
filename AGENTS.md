@@ -34,3 +34,5 @@ use the editor.
 - School normalization and supervisor selection validation share browser-safe helpers in `src/lib/schools.ts`, so imports, cloud reads, restores, and distribution use identical department-scoped links while preserving legacy fields for compatibility.
 - Explicit redistribution refreshes cloud data through `refreshDB` in the store after pending writes; UI snapshots must not drive a new run because departments can send changes from other devices.
 - Shared supervisor parsing and scoped school archival live in `src/lib/management.ts`, and plan selection/search lives in `src/lib/reports.ts`, with pure-rule tests so admin and department workflows stay consistent.
+- Every cloud write first checks that the browser's signed-in account is still the one the tab loaded with (`assertSameAccount` in the store), because tabs share one sign-in and a switched account fails row-level security.
+- Saving a plan replaces only the same department and month; older months stay so `previousMonthGrid` can put last month's unvisited schools first.

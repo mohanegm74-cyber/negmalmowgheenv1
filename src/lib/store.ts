@@ -32,6 +32,34 @@ let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let persistChain: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 
+class AccountChangedError extends Error {}
+let authWatcherStarted = false;
+let accountChangeHandled = false;
+
+/** Tabs share one browser sign-in, so a tab opened as another account must stop instead of saving under it. */
+function handleAccountChanged() {
+  if (accountChangeHandled) return;
+  accountChangeHandled = true;
+  activeSession = null;
+  activeUserId = null;
+  if (refreshTimer) clearTimeout(refreshTimer);
+  toast.error("تم الدخول بحساب آخر في هذا المتصفح، لذلك لم يُحفظ التعديل. سجّل الدخول من جديد.", { duration: 8000 });
+  setTimeout(() => window.location.assign("/"), 3000);
+}
+
+async function assertSameAccount() {
+  const { data } = await supabase.auth.getSession();
+  if (!activeUserId || data.session?.user.id !== activeUserId) throw new AccountChangedError("تم الدخول بحساب آخر في هذا المتصفح");
+}
+
+function watchAccountChanges() {
+  if (authWatcherStarted) return;
+  authWatcherStarted = true;
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (activeUserId && session && session.user.id !== activeUserId) handleAccountChanged();
+  });
+}
+
 export type Session = { role: "admin" } | { role: "dept"; deptId: string };
 
 type DataTable = keyof Database["public"]["Tables"];
@@ -250,6 +278,8 @@ export async function initialiseAuthenticatedStore(): Promise<Session> {
   if (!session) throw new Error("هذا الحساب لا يملك صلاحية للدخول");
   activeUserId = userData.user.id;
   activeSession = session;
+  accountChangeHandled = false;
+  watchAccountChanges();
   await loadCloudDB();
   startRealtime();
   await importLegacyDataIfNeeded(session);
@@ -276,6 +306,7 @@ export function useCloudSession(requiredRole: Session["role"]) {
 }
 
 export async function loginAdmin(username: string, password: string) {
+  activeUserId = null;
   await ensureAdminAccount();
   const tokens = await adminSignIn({ data: { username, password } }).catch(() => null);
   const { error } = tokens ? await supabase.auth.setSession(tokens) : { error: true };
@@ -285,6 +316,7 @@ export async function loginAdmin(username: string, password: string) {
 
 export async function loginDepartment(deptId: string, password: string) {
   if (!deptId || !/^\d{4}$/.test(password)) throw new Error("اختر القسم وأدخل الرقم السري المكوّن من 4 أرقام");
+  activeUserId = null;
   const { error } = await supabase.auth.signInWithPassword({
     email: departmentEmail(deptId),
     password: cloudPassword("dept", password),
@@ -419,8 +451,12 @@ export function setDB(fn: (db: DB) => DB): Promise<void> {
   try { localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(cache)); } catch { /* Cloud remains authoritative. */ }
   notify();
   if (!activeSession) return Promise.reject(new Error("سجل الدخول قبل حفظ البيانات"));
-  const operation = persistChain.then(() => persistDiff(previous, next));
+  const operation = persistChain.then(async () => {
+    await assertSameAccount();
+    await persistDiff(previous, next);
+  });
   persistChain = operation.catch((error: unknown) => {
+    if (error instanceof AccountChangedError) return handleAccountChanged();
     console.error("Cloud save failed", error);
     toast.error("تعذر حفظ التعديل في Lovable Cloud. تحقق من الاتصال ثم أعد المحاولة.");
   });
@@ -435,6 +471,7 @@ export function whenSaved() {
 export async function refreshDB(): Promise<DB> {
   if (!activeSession) throw new Error("سجل الدخول قبل تحديث البيانات");
   await persistChain;
+  await assertSameAccount().catch((error: unknown) => { handleAccountChanged(); throw error; });
   await loadCloudDB();
   return cache;
 }
